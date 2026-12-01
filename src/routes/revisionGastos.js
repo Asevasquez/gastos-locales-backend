@@ -18,6 +18,7 @@ const auth = require('../middleware/auth');
 const checkRol = require('../middleware/checkRol');
 const { resolverFiltroLocal } = require('../utils/filtroLocal');
 const { validarDocumento } = require('../utils/documentoGasto');
+const { resolverClasificacion } = require('../utils/clasificacion');
 const { construirEvento } = require('../utils/historialGastos');
 const { mesDeFecha, tieneAccesoLocal } = require('../utils/gastosComunes');
 const {
@@ -260,15 +261,16 @@ router.put('/documento/:id', auth, checkRol('MASTER', 'ADMINISTRADOR'), async (r
       }
     }
 
-    // Productos del catálogo: los nuevos o cambiados deben estar activos; uno que no cambió se acepta aunque ya esté inactivo.
-    const idsProductos = [...new Set(datos.items.map((it) => String(it.productoCatalogoId)))];
-    const productos = new Map((await ProductoCatalogo.find({ _id: { $in: idsProductos } })).map((p) => [String(p._id), p]));
+    // Clasificación de cada producto: categoría y cuenta del plan contable con el ítem escrito (formato nuevo), o ítem de catálogo
+    // (formato antiguo). Lo que no cambió respecto de lo ya guardado se acepta tal cual, aunque el catálogo o el plan hayan cambiado.
+    const idsProductos = [...new Set(datos.items.filter((it) => it.productoCatalogoId).map((it) => String(it.productoCatalogoId)))];
+    const productos = new Map(idsProductos.length > 0 ? (await ProductoCatalogo.find({ _id: { $in: idsProductos } })).map((p) => [String(p._id), p]) : []);
+    const clasificados = [];
     for (let i = 0; i < datos.items.length; i += 1) {
       const it = datos.items[i];
-      const p = productos.get(String(it.productoCatalogoId));
-      const existente = it.gastoId ? porId.get(it.gastoId) : null;
-      const sinCambio = existente && String(idDe(existente.productoCatalogoId)) === String(it.productoCatalogoId);
-      if (!p || (!p.activo && !sinCambio)) return res.status(400).json({ error: `Producto ${i + 1}: el ítem no existe o ya no está activo en el catálogo` });
+      const r = resolverClasificacion(it, { productos, existente: it.gastoId ? porId.get(it.gastoId) : null });
+      if (r.error) return res.status(400).json({ error: `Producto ${i + 1}: ${r.error}` });
+      clasificados.push(r.campos);
     }
 
     const ahora = new Date();
@@ -284,13 +286,18 @@ router.put('/documento/:id', auth, checkRol('MASTER', 'ADMINISTRADOR'), async (r
     }
     for (const l of quitados) await Gasto.deleteOne({ _id: l._id });
 
+    // Un producto agregado al corregir hereda el historial de rechazos de su boleta: la boleta se rechazó completa, así que en el
+    // Excel y en pantalla debe verse igual que los demás productos (veces rechazada y motivo anterior).
+    const referencia = lineas.find((l) => l.estado === 'RECHAZADO') || lineas[0];
+    const rechazoHeredado = camposReenvio(referencia, ahora, claveEdicion).rechazoAnterior;
+    const vecesHeredadas = Math.max(0, ...lineas.map((l) => l.vecesRechazado || 0));
+
     // 2) Actualizar los que siguen y crear los nuevos.
     const eventos = [];
     const creados = [];
     for (let i = 0; i < datos.items.length; i += 1) {
       const it = datos.items[i];
-      const p = productos.get(String(it.productoCatalogoId));
-      const producto = { productoNombre: p.item, productoCatalogoId: p._id, categoria: p.ratio, cuentaContable: p.cuentaContable };
+      const producto = clasificados[i];
       const detalle = { cantidad: it.cantidad, unidadMedida: it.unidadMedida, monto: it.monto, motivo: it.motivo };
       if (it.gastoId) {
         const l = porId.get(it.gastoId);
@@ -301,7 +308,8 @@ router.put('/documento/:id', auth, checkRol('MASTER', 'ADMINISTRADOR'), async (r
         try {
           const nuevo = await Gasto.create({
             ...producto, ...detalle, ...comunes, local: localId, usuario: uploaderId, claveUnica: clavesNuevas[i],
-            estado: 'PENDIENTE', reenviadoEn: ahora, ultimaEdicion: claveEdicion
+            estado: 'PENDIENTE', reenviadoEn: ahora, editadoEn: ahora, ultimaEdicion: claveEdicion,
+            vecesRechazado: vecesHeredadas, rechazoAnterior: rechazoHeredado
           });
           creados.push(nuevo);
           eventos.push(evento('CREADO', { ...(nuevo.toObject ? nuevo.toObject() : nuevo), local: lineas[0].local, usuario: lineas[0].usuario }, req.usuario));

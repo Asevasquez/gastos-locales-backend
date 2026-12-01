@@ -14,6 +14,7 @@ const { construirEvento, evaluarEliminacion, MOTIVO_ELIMINACION_MIN } = require(
 const { validarDocumento } = require('../utils/documentoGasto');
 const { MAX_FOTOS } = require('../utils/fotosBoleta');
 const { mesDeFecha, tieneAccesoLocal } = require('../utils/gastosComunes');
+const { resolverClasificacion } = require('../utils/clasificacion');
 const { ESTADOS, camposReenvio } = require('../utils/revisionGastos');
 const { siguienteNumero, numeroDeDocumento } = require('../utils/correlativo');
 
@@ -250,13 +251,15 @@ router.post('/documento', checkRol('MASTER', 'ADMINISTRADOR'), async (req, res) 
       }
     }
 
-    const ids = [...new Set(datos.items.map((it) => String(it.productoCatalogoId)))];
-    const productos = new Map((await ProductoCatalogo.find({ _id: { $in: ids } })).map((p) => [String(p._id), p]));
+    // Cada producto queda clasificado por la categoría y la cuenta que se eligieron (formato nuevo) o por su ítem de catálogo
+    // (formato antiguo). Se valida todo ANTES de crear algo.
+    const ids = [...new Set(datos.items.filter((it) => it.productoCatalogoId).map((it) => String(it.productoCatalogoId)))];
+    const productos = new Map(ids.length > 0 ? (await ProductoCatalogo.find({ _id: { $in: ids } })).map((p) => [String(p._id), p]) : []);
+    const clasificados = [];
     for (let i = 0; i < datos.items.length; i += 1) {
-      const p = productos.get(String(datos.items[i].productoCatalogoId));
-      if (!p || !p.activo) {
-        return res.status(400).json({ error: `Producto ${i + 1}: el ítem no existe o ya no está activo en el catálogo` });
-      }
+      const r = resolverClasificacion(datos.items[i], { productos });
+      if (r.error) return res.status(400).json({ error: `Producto ${i + 1}: ${r.error}` });
+      clasificados.push(r.campos);
     }
 
     // Número del documento: el mismo para todos sus productos. Si el documento ya tenía productos guardados
@@ -282,15 +285,11 @@ router.post('/documento', checkRol('MASTER', 'ADMINISTRADOR'), async (req, res) 
         continue;
       }
       const it = datos.items[i];
-      const producto = productos.get(String(it.productoCatalogoId));
       try {
         const gasto = await Gasto.create({
           local: datos.local,
           usuario: req.usuario._id,
-          productoNombre: producto.item,
-          productoCatalogoId: producto._id,
-          categoria: producto.ratio,
-          cuentaContable: producto.cuentaContable,
+          ...clasificados[i], // productoNombre, categoria, cuentaContable, claveItem (y productoCatalogoId en el formato antiguo)
           cantidad: it.cantidad,
           unidadMedida: it.unidadMedida,
           monto: it.monto,

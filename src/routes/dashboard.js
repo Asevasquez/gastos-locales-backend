@@ -10,7 +10,7 @@ const { calcularResumen, calcularLocales, calcularControl, UMBRALES } = require(
 router.use(auth);
 
 const CAMPOS =
-  'local fecha monto cantidad unidadMedida medioPago categoria cuentaContable productoNombre productoCatalogoId motivo editadoEn fotoBoletaUrl fotosBoletaUrls';
+  'local fecha monto cantidad unidadMedida medioPago categoria cuentaContable productoNombre productoCatalogoId motivo editadoEn fotoBoletaUrl fotosBoletaUrls claveItem';
 
 // Parámetros (todos opcionales): mes=YYYY-MM  ó  desde=YYYY-MM-DD&hasta=YYYY-MM-DD,
 // locales=id1,id2 (se intersecta SIEMPRE con los locales permitidos al usuario) y medioPago=A,B.
@@ -105,7 +105,8 @@ router.get('/control', async (req, res) => {
     const desdeHistorial = new Date(restarDias(ctx.periodo.actual.hasta, UMBRALES.historialDias));
     const promedios = await Gasto.aggregate([
       { $match: { ...matchLocal, fecha: { $gte: desdeHistorial, $lte: new Date(ctx.periodo.actual.hasta) } } },
-      { $group: { _id: '$productoCatalogoId', promedio: { $avg: '$monto' }, n: { $sum: 1 } } }
+      // los gastos antiguos no tienen claveItem: se agrupan por su producto de catálogo, como siempre
+      { $group: { _id: { $ifNull: ['$claveItem', { $toString: '$productoCatalogoId' }] }, promedio: { $avg: '$monto' }, n: { $sum: 1 } } }
     ]);
     const promediosItem = {};
     for (const p of promedios) promediosItem[String(p._id)] = { promedio: p.promedio, n: p.n };

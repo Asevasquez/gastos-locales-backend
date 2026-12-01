@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const multer = require('multer');
 const XLSX = require('xlsx');
+const { PLAN_CONTABLE, categorias } = require('../utils/planContable');
 const ProductoCatalogo = require('../models/ProductoCatalogo');
 const Gasto = require('../models/Gasto');
 const auth = require('../middleware/auth');
@@ -46,10 +47,16 @@ router.get('/completo', async (req, res) => {
   }
 });
 
+// GET /api/catalogo/plan-contable — las categorías y, de cada una, sus cuentas contables (utils/planContable.js). Es lo que se
+// elige al ingresar un gasto; las apps la guardan para poder ingresar sin conexión.
+router.get('/plan-contable', (req, res) => {
+  res.json(PLAN_CONTABLE);
+});
+
 // GET /api/catalogo/categorias — valores de RATIO
 // Combina lo que trae el catálogo con lo que ya se haya usado en gastos, y un set
 // base para que nunca desaparezca una categoría por falta de datos.
-const CATEGORIAS_BASE = ['gasto_de_producción', 'gasto_de_producción_indirecto', 'gastos_de_administración_y_ventas'];
+const CATEGORIAS_BASE = categorias(); // las del plan contable
 
 router.get('/categorias', async (req, res) => {
   const [deCatalogo, deGastos] = await Promise.all([
@@ -68,7 +75,7 @@ router.get('/cuentas-contables', async (req, res) => {
     Gasto.distinct('cuentaContable')
   ]);
 
-  const cuentas = Array.from(new Set([...deCatalogo, ...deGastos])).sort();
+  const cuentas = Array.from(new Set([...PLAN_CONTABLE.flatMap((c) => c.cuentas), ...deCatalogo, ...deGastos])).sort();
   res.json(cuentas);
 });
 

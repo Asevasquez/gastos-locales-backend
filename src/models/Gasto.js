@@ -8,7 +8,11 @@ const gastoSchema = new mongoose.Schema(
     productoNombre: { type: String, required: true, trim: true },
     // Requerido: el ítem debe existir en el catálogo cargado desde Excel — ya no se
     // acepta texto libre sin match, porque categoría y cuenta contable dependen de él.
-    productoCatalogoId: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductoCatalogo', required: true },
+    // Solo los gastos con ítem de catálogo (formato antiguo) lo tienen. Desde el ingreso con categoría, cuenta contable e ítem
+    // escrito, productoNombre es el texto que escribió la persona y no hay producto de catálogo.
+    productoCatalogoId: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductoCatalogo', default: null },
+    // Con qué se agrupa para las alertas de montos atípicos y precios (utils/clasificacion.js → claveItemDe)
+    claveItem: { type: String, default: null },
 
     // Ambos vienen del catálogo (RATIO y CUENTA CONTABLE de la planilla) — de solo
     // lectura en el formulario, nunca los edita el admin a mano.

@@ -1,6 +1,7 @@
 // Validación (pura) del cuerpo de POST /api/gastos/documento: una boleta o factura con uno o más productos.
 const { validarFolio } = require('./folio');
 const { normalizarFotos } = require('./fotosBoleta');
+const { ITEM_MIN, ITEM_MAX } = require('./clasificacion');
 
 const UNIDADES = ['KG', 'UN', 'LT', 'GR'];
 const MEDIOS_PAGO = ['EFECTIVO', 'TRANSFERENCIA', 'EFECTIVO_FLUJO'];
@@ -44,7 +45,20 @@ function validarDocumento(body) {
   for (let i = 0; i < items.length; i += 1) {
     const it = items[i] || {};
     const n = i + 1;
-    if (!it.productoCatalogoId) return { error: `Producto ${n}: falta seleccionar el ítem` };
+    // Formato nuevo: categoría + cuenta contable + ítem escrito. Formato antiguo: producto del catálogo.
+    let clasificacion = {};
+    if (it.productoCatalogoId) {
+      clasificacion = { productoCatalogoId: it.productoCatalogoId };
+    } else {
+      const categoria = typeof it.categoria === 'string' ? it.categoria.trim() : '';
+      const cuentaContable = typeof it.cuentaContable === 'string' ? it.cuentaContable.trim() : '';
+      const item = typeof it.item === 'string' ? it.item.trim().replace(/\s+/g, ' ') : '';
+      if (!categoria) return { error: `Producto ${n}: selecciona la categoría` };
+      if (!cuentaContable) return { error: `Producto ${n}: selecciona la cuenta contable` };
+      if (item.length < ITEM_MIN) return { error: `Producto ${n}: escribe qué se compró o a qué corresponde (el ítem)` };
+      if (item.length > ITEM_MAX) return { error: `Producto ${n}: el ítem es demasiado largo (máximo ${ITEM_MAX} caracteres)` };
+      clasificacion = { categoria, cuentaContable, item };
+    }
     const cantidad = numeroPositivo(it.cantidad);
     if (!cantidad) return { error: `Producto ${n}: ingresa una cantidad válida` };
     if (!UNIDADES.includes(it.unidadMedida)) return { error: `Producto ${n}: unidad de medida inválida` };
@@ -53,7 +67,7 @@ function validarDocumento(body) {
     const motivo = typeof it.motivo === 'string' ? it.motivo.trim() : '';
     if (!motivo) return { error: `Producto ${n}: ingresa el motivo del gasto` };
     // `gastoId` (solo al corregir una boleta): el producto ya existente al que corresponde esta línea
-    normalizados.push({ productoCatalogoId: it.productoCatalogoId, cantidad, unidadMedida: it.unidadMedida, monto, motivo, ...(it.gastoId ? { gastoId: String(it.gastoId) } : {}) });
+    normalizados.push({ ...clasificacion, cantidad, unidadMedida: it.unidadMedida, monto, motivo, ...(it.gastoId ? { gastoId: String(it.gastoId) } : {}) });
   }
 
   return {

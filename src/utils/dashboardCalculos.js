@@ -24,6 +24,8 @@ const MEDIOS = ['EFECTIVO', 'TRANSFERENCIA', 'EFECTIVO_FLUJO'];
 // ---------- utilidades ----------
 const r1 = (n) => Math.round(n * 10) / 10;
 const idStr = (v) => (v == null ? '' : String(v));
+// Con qué se agrupa un gasto para comparar montos y precios: su clave de ítem; los gastos anteriores a las claves, por su producto de catálogo.
+const claveDeGasto = (g) => g.claveItem || idStr(g.productoCatalogoId);
 const esEfectivo = (g) => g.medioPago === 'EFECTIVO' || g.medioPago === 'EFECTIVO_FLUJO';
 const fechaISO = (g) => (g.fecha instanceof Date ? g.fecha : new Date(g.fecha)).toISOString().slice(0, 10);
 const variacion = (ahora, antes) => (antes > 0 ? r1(((ahora - antes) / antes) * 100) : null);
@@ -249,7 +251,8 @@ function calcularLocales({ gastos, locales, periodo, ultimaPorLocal = {} }) {
 }
 
 // ---------- CONTROL ----------
-// promediosItem: { [productoCatalogoId]: { promedio, n } }  (últimos 90 días, calculado en la base)
+// promediosItem: { [claveItem]: { promedio, n } }  (últimos 90 días, calculado en la base). La clave es el producto del catálogo
+// (gastos antiguos) o la cuenta contable + el ítem escrito, normalizado (gastos nuevos): ver utils/clasificacion.js.
 // ultimaPorLocal: { [localId]: 'YYYY-MM-DD' | null }  (último gasto de todos los tiempos)
 function calcularControl({ gastos, locales, periodo, hoyISO, ultimaPorLocal = {}, promediosItem = {} }) {
   const mapa = crearMapaLocales(locales);
@@ -273,7 +276,7 @@ function calcularControl({ gastos, locales, periodo, hoyISO, ultimaPorLocal = {}
 
   const atipicos = [];
   for (const g of actual) {
-    const ref = promediosItem[idStr(g.productoCatalogoId)];
+    const ref = promediosItem[claveDeGasto(g)];
     if (!ref || ref.n < UMBRALES.atipicoMinCompras || !(ref.promedio > 0)) continue;
     const veces = g.monto / ref.promedio;
     if (veces >= UMBRALES.atipicoVeces) {
@@ -299,7 +302,7 @@ function calcularControl({ gastos, locales, periodo, hoyISO, ultimaPorLocal = {}
   const grupos = new Map();
   for (const g of actual) {
     if (!(g.cantidad > 0)) continue;
-    const clave = `${idStr(g.productoCatalogoId) || g.productoNombre}|${g.unidadMedida}`;
+    const clave = `${claveDeGasto(g) || g.productoNombre}|${g.unidadMedida}`;
     const grupo = grupos.get(clave) || { item: g.productoNombre, unidad: g.unidadMedida, monto: 0, cantidad: 0, locales: new Map(), gastos: [] };
     grupo.monto += g.monto;
     grupo.cantidad += g.cantidad;
