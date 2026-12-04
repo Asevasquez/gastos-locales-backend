@@ -7,7 +7,7 @@ const mongoose = require('mongoose');
 
 const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIPOS_CRUCE = ['boleta', 'suma', 'aprox', 'manual', 'correlativo'];
+const TIPOS_CRUCE = ['boleta', 'parcial', 'suma', 'aprox', 'manual', 'correlativo'];
 const NO_APLICA = ['gasto', 'cuenta'];
 const TOLERANCIA = 1; // $1 de diferencia sigue siendo "calza" (igual que el panel)
 const MAX_LOCALES_POR_LOTE = 60;
@@ -247,6 +247,12 @@ function validarPresupuesto(body) {
       fila: f.fila, fecha: texto(f.fecha, 40).slice(0, 10), item: texto(f.item), proveedor: texto(f.proveedor), monto, ratio: texto(f.ratio, 80),
       cuenta: texto(f.cuenta, 80), medio: texto(f.medio, 40), folio: texto(f.folio, 40), correlativo: texto(f.correlativo, 80)
     });
+  }
+  // Si el archivo trae fechas pero ninguna es del mes elegido, casi seguro se eligió el mes equivocado: no se cruza nada en silencio.
+  const fechadas = filas.filter((f) => FECHA_RE.test(f.fecha));
+  if (fechadas.length > 0 && !fechadas.some((f) => f.fecha.startsWith(String(body.mes)))) {
+    const meses = [...new Set(fechadas.map((f) => f.fecha.slice(0, 7)))].sort();
+    return { error: `Las fechas del presupuesto son de ${meses.join(', ')}, no de ${body.mes}. Elige el mes correcto.` };
   }
   return { mes: String(body.mes), filas, forzar: body.forzar === true };
 }

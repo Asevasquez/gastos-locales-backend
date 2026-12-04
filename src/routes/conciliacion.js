@@ -5,9 +5,9 @@
 //
 //   POST /api/conciliacion/cruzar          { mes, localId, filas }  (más /relacionar, /relacionar/varios, /relacionar/quitar, /noaplica)   ANALISTA, MASTER
 //   POST /api/conciliacion/lote            (heredado, sin uso) cruce ya hecho por el panel Python                              ANALISTA, MASTER
-//   GET  /api/conciliacion/resumen?mes=    una fila por local con sus totales                                ANALISTA, GERENCIA, MASTER
-//   GET  /api/conciliacion/local/:id?mes=  el detalle de un local (las tres listas)                          ANALISTA, GERENCIA, MASTER
-//   GET  /api/conciliacion/mis-pendientes  gastos del presupuesto sin boleta, de sus locales                ADMINISTRADOR, MASTER
+//   GET  /api/conciliacion/resumen?mes=    una fila por local con sus totales                                ANALISTA, MASTER
+//   GET  /api/conciliacion/local/:id?mes=  el detalle de un local (las tres listas)                          ANALISTA, MASTER
+//   POST /api/conciliacion/limpiar         borra los datos del presupuesto (de un local o de todos los suyos)   ANALISTA, MASTER
 //
 // Cada usuario trabaja solo con los locales que tiene asignados (MASTER, con todos). Las reglas están en utils/conciliacion.js.
 const router = require('express').Router();
@@ -349,7 +349,7 @@ router.post('/noaplica', auth, checkRol('ANALISTA', 'MASTER'), async (req, res) 
 });
 
 // ---------- Resumen por local ----------
-router.get('/resumen', auth, checkRol('ANALISTA', 'GERENCIA', 'MASTER'), async (req, res) => {
+router.get('/resumen', auth, checkRol('ANALISTA', 'MASTER'), async (req, res) => {
   try {
     const m = mesDe(req.query);
     if (m.error) return res.status(400).json({ error: m.error });
@@ -383,7 +383,7 @@ router.get('/resumen', auth, checkRol('ANALISTA', 'GERENCIA', 'MASTER'), async (
 });
 
 // ---------- Detalle de un local ----------
-router.get('/local/:id', auth, checkRol('ANALISTA', 'GERENCIA', 'MASTER'), async (req, res) => {
+router.get('/local/:id', auth, checkRol('ANALISTA', 'MASTER'), async (req, res) => {
   try {
     const m = mesDe(req.query);
     if (m.error) return res.status(400).json({ error: m.error });
@@ -428,34 +428,34 @@ router.get('/local/:id', auth, checkRol('ANALISTA', 'GERENCIA', 'MASTER'), async
   }
 });
 
-// ---------- Para el administrador: sus gastos del presupuesto sin boleta ----------
-router.get('/mis-pendientes', auth, checkRol('ADMINISTRADOR', 'MASTER'), async (req, res) => {
+// POST /limpiar: { mes, localId?, incluirDecisiones? } borra los datos del presupuesto cargado (las filas del Excel, el cruce, las alertas
+// y las marcas que dejó en los gastos de la web) de un local o, sin `localId`, de todos los locales del usuario en ese mes.
+// Con `incluirDecisiones` también borra las relaciones a mano, los «desasociar» y los «no aplica» de un gasto de ese mes
+// (los «no aplica» de una cuenta completa son una configuración del local y no se tocan). Los gastos de la web no se tocan nunca.
+router.post('/limpiar', auth, checkRol('ANALISTA', 'MASTER'), async (req, res) => {
   try {
-    const m = mesDe(req.query);
-    if (m.error) return res.status(400).json({ error: m.error });
+    const mes = String((req.body && req.body.mes) || '');
+    if (!MES_RE.test(mes)) return res.status(400).json({ error: 'El mes debe tener el formato AAAA-MM' });
+    if (mesCerrado(mes, hoyEnZona()) && req.usuario.rol !== 'MASTER') {
+      return res.status(409).json({ error: `El mes ${mes} ya está cerrado (cerró el ${fechaDeCierre(mes)})`, codigo: 'MES_CERRADO' });
+    }
     const locales = await localesDelUsuario(req.usuario);
-    const docs = locales.length > 0 ? await Conciliacion.find({ mes: m.mes, local: { $in: locales.map((l) => l._id) } }).lean() : [];
-    const porLocal = new Map(docs.map((d) => [String(d.local), d]));
-    const porId = await cargarGastos(docs.flatMap(idsRelacionados));
-    const ahora = new Date();
+    const elegidos = req.body.localId ? locales.filter((l) => String(l._id) === String(req.body.localId)) : locales;
+    if (elegidos.length === 0) return res.status(404).json({ error: 'Local no encontrado o sin acceso' });
 
-    const salida = locales.map((l) => {
-      const doc = porLocal.get(String(l._id));
-      if (!doc) return { localId: l._id, nombre: l.nombre, sinDatos: true, actualizadoEn: null, vencido: true, n: 0, total: 0, pendientes: [] };
-      const pendientes = doc.filas
-        .map(normalizarFila)
-        .filter((e) => !e.noAplica && e.gastoIds.length === 0 && e.monto > 0)
-        .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || a.fila - b.fila)
-        .map((e) => ({ fila: e.fila, fecha: e.fecha, detalle: e.detalle, cuenta: e.cuenta, monto: e.monto }));
-      return {
-        localId: l._id, nombre: l.nombre, sinDatos: false, actualizadoEn: doc.actualizadoEn, vencido: estaVencido(doc.actualizadoEn, ahora),
-        n: pendientes.length, total: pendientes.reduce((a, p) => a + p.monto, 0), pendientes
-      };
-    });
-    res.json({ mes: m.mes, cierre: cierreDe(m.mes), locales: salida });
+    const docs = await Conciliacion.find({ mes, local: { $in: elegidos.map((l) => l._id) } }).lean();
+    const marcados = docs.flatMap((d) => [...idsRelacionados(d), ...(d.webSinPresupuesto || [])]);
+    if (marcados.length > 0) await Gasto.updateMany({ _id: { $in: marcados } }, { $unset: { conciliacion: 1 } }, { timestamps: false });
+    if (docs.length > 0) await Conciliacion.deleteMany({ _id: { $in: docs.map((d) => d._id) } });
+
+    let decisiones = 0;
+    if (req.body.incluirDecisiones === true) {
+      for (const l of elegidos) decisiones += await borrarAjustes(l, mes, ['relacion', 'separar', 'noAplicaGasto'], () => true);
+    }
+    res.json({ ok: true, mes, locales: docs.length, decisiones });
   } catch (err) {
-    console.error('Error en los pendientes de boleta:', err);
-    res.status(500).json({ error: 'No se pudieron cargar los gastos sin boleta' });
+    console.error('Error al borrar los datos del presupuesto:', err);
+    res.status(500).json({ error: 'No se pudieron borrar los datos del presupuesto' });
   }
 });
 

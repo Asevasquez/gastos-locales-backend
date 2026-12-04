@@ -5,11 +5,15 @@
 // Orden del cruce (lo que ya hay relacionado no se vuelve a tocar):
 //   0. relaciones hechas a mano por un analista (mandan sobre todo lo demás)
 //   1. correlativo: el N° de documento que el analista o el administrador escribió en la columna N del Excel
-//   2. gasto por gasto: mismo monto (±$1) y fecha a ±3 días; si hay varios, la misma cuenta y la fecha más cercana
+//   2. gasto por gasto: se miran TODAS las parejas posibles (gasto del presupuesto, línea de la web) y se evalúan tres reglas: monto (±$1),
+//      cuenta contable y fecha (±2 días). Es pareja posible si calza el monto y al menos una de las otras dos. Se relacionan primero las
+//      que cumplen más reglas (las 3 = «boleta»; 2 = «parcial», para revisar), y a igual puntaje la de fecha más cercana. Así una pareja
+//      perfecta nunca se la lleva otro gasto parecido que llegó antes.
 //   3. una fila contra la suma de varias líneas de la misma boleta (o cuenta y día), o contra una línea de monto parecido
 // Lo que queda sin relacionar recibe sugerencias (líneas de la web de monto parecido) para relacionar a mano.
 
-const DIAS_TOLERANCIA = 3;
+const DIAS_TOLERANCIA = 2; // la fecha del gasto del presupuesto y la de la web pueden diferir hasta 2 días (antes o después)
+const DIAS_SOLO_CUENTA = 7; // si la fecha no calza pero sí monto y cuenta, solo se acepta hasta una semana de diferencia
 const RATIOS_WEB = new Set(['GASTO DE PRODUCCION', 'GASTO DE PRODUCCION INDIRECTO', 'GASTOS DE ADMINISTRACION Y VENTAS']);
 const MAX_SUGERENCIAS = 3;
 const MONTO_SOSPECHOSO = 100; // montos menores a $100 en la web: probablemente cargados en miles
@@ -120,16 +124,22 @@ function cruzar({ filas, web, mes, manuales = [], noAplica = {} }) {
     g.tipoCruce = 'correlativo'; g.portal = [...new Set(lineas.map((l) => String(l.id)))];
   }
 
-  // 2. Gasto por gasto: mismo monto y fecha cercana
-  for (const g of [...sinRelacion()].sort((a, b) => b.monto - a.monto)) {
-    const cands = portal.filter((p) => libre(g, p) && Math.abs(p.monto - g.monto) <= 1 && diasEntre(p.fecha, g.fecha) <= DIAS_TOLERANCIA);
-    if (cands.length === 0) continue;
-    const p = cands.reduce((m, c) => {
-      const k = (x) => [cuentaClave(x.cuenta) !== cuentaClave(g.cuenta) ? 1 : 0, diasEntre(x.fecha, g.fecha)];
-      const [a1, a2] = k(c); const [b1, b2] = k(m);
-      return a1 < b1 || (a1 === b1 && a2 < b2) ? c : m;
-    });
-    p.usado = true; g.tipoCruce = 'boleta'; g.portal = [String(p.id)];
+  // 2. Gasto por gasto: se puntúan todas las parejas (monto, cuenta, fecha) y se relacionan de la mejor a la peor
+  const parejas = [];
+  for (const g of sinRelacion()) {
+    for (const p of portal) {
+      if (!libre(g, p) || Math.abs(p.monto - g.monto) > 1) continue;
+      const dias = diasEntre(p.fecha, g.fecha);
+      const fechaOk = dias <= DIAS_TOLERANCIA;
+      const cuentaOk = cuentaClave(p.cuenta) === cuentaClave(g.cuenta);
+      if (!(fechaOk || (cuentaOk && dias <= DIAS_SOLO_CUENTA))) continue;
+      parejas.push({ g, p, dias, puntaje: 1 + (fechaOk ? 1 : 0) + (cuentaOk ? 1 : 0) });
+    }
+  }
+  parejas.sort((a, b) => b.puntaje - a.puntaje || a.dias - b.dias || a.g.fila - b.g.fila || String(a.p.id).localeCompare(String(b.p.id)));
+  for (const { g, p, puntaje } of parejas) {
+    if (g.tipoCruce || p.usado) continue;
+    p.usado = true; g.tipoCruce = puntaje === 3 ? 'boleta' : 'parcial'; g.portal = [String(p.id)];
   }
 
   // 3. Un gasto contra varias líneas (misma boleta, o misma cuenta y día), o una sola línea de monto parecido
@@ -203,4 +213,4 @@ function cruzar({ filas, web, mes, manuales = [], noAplica = {} }) {
   return { filas: salidaFilas, webSinPresupuesto: sobra.map((p) => String(p.id)), huerfanas, separados, repetidos, sospechosos, desde };
 }
 
-module.exports = { MONTO_SOSPECHOSO, DIAS_TOLERANCIA, RATIOS_WEB, normalizar, cuentaClave, firma, buscarFila, inicioAdmin, requiereWeb, correlativosDe, diasEntre, cruzar };
+module.exports = { MONTO_SOSPECHOSO, DIAS_TOLERANCIA, DIAS_SOLO_CUENTA, RATIOS_WEB, normalizar, cuentaClave, firma, buscarFila, inicioAdmin, requiereWeb, correlativosDe, diasEntre, cruzar };

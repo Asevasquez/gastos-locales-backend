@@ -11,7 +11,7 @@ const filaSchema = new mongoose.Schema(
     detalle: { type: String, default: '' },
     cuenta: { type: String, default: '' },
     monto: { type: Number, required: true },
-    tipoCruce: { type: String, enum: ['boleta', 'suma', 'aprox', 'manual', 'correlativo', null], default: null },
+    tipoCruce: { type: String, enum: ['boleta', 'parcial', 'suma', 'aprox', 'manual', 'correlativo', null], default: null },
     gastoIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Gasto' }], // gastos de la web relacionados con esta fila
     noAplica: { type: String, enum: ['gasto', 'cuenta', null], default: null }, // no necesita boleta
     sugerencias: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Gasto' }] // líneas de la web de monto parecido (solo si no está relacionada)

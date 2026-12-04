@@ -101,7 +101,10 @@ router.get('/revision/documentos', auth, async (req, res) => {
     let documentos = agruparDocumentos(gastos);
     // ?conciliacion=DIFERENCIA,NO_ESTA  →  solo las boletas con ese resultado del cruce con el presupuesto
     const estadosCruce = String(conciliacion || '').split(',').filter((e) => ['CALZA', 'DIFERENCIA', 'NO_ESTA', 'SIN_CRUZAR'].includes(e));
-    if (estadosCruce.length > 0) documentos = documentos.filter((d) => estadosCruce.includes(d.conciliacion.estado));
+    // El cruce con el presupuesto es solo para el analista (y el MASTER): los demás ni lo ven ni pueden filtrar por él.
+    const verCruce = ['ANALISTA', 'MASTER'].includes(req.usuario.rol);
+    if (verCruce && estadosCruce.length > 0) documentos = documentos.filter((d) => estadosCruce.includes(d.conciliacion.estado));
+    if (!verCruce) documentos = documentos.map(({ conciliacion: _omitido, ...resto }) => resto);
     // los más antiguos primero en la cola de pendientes; lo demás, lo más reciente primero
     if (!(estados.length === 1 && estados[0] === 'PENDIENTE')) documentos.reverse();
     res.json(documentos);
