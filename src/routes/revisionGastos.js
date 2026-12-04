@@ -2,7 +2,7 @@
 // La revisión es por BOLETA COMPLETA (todos sus productos juntos). Las reglas están en utils/revisionGastos.js.
 //
 //   GET  /api/gastos/revision/resumen          cuántas boletas hay por revisar / rechazadas / por corregir
-//   GET  /api/gastos/revision/documentos       boletas (agrupadas) por estado:  ?estado=PENDIENTE,RECHAZADO&propios=1&locales=..
+//   GET  /api/gastos/revision/documentos       boletas (agrupadas) por estado:  ?estado=PENDIENTE,RECHAZADO&propios=1&locales=..&conciliacion=DIFERENCIA,NO_ESTA
 //   POST /api/gastos/revision                  { decision: 'APROBAR'|'RECHAZAR', documentos: [id…], motivo? }
 //   POST /api/gastos/revision/reabrir          { documentos: [id…], motivo? }   vuelve a PENDIENTE lo aprobado/rechazado
 //   GET  /api/gastos/documento/:id             una boleta con sus productos (para corregirla)
@@ -21,6 +21,7 @@ const { validarDocumento } = require('../utils/documentoGasto');
 const { resolverClasificacion } = require('../utils/clasificacion');
 const { construirEvento } = require('../utils/historialGastos');
 const { mesDeFecha, tieneAccesoLocal } = require('../utils/gastosComunes');
+const { hoyEnZona } = require('../utils/periodos');
 const {
   ESTADOS, MOTIVO_RECHAZO_MIN, MOTIVO_MAX, MAX_DOCUMENTOS_POR_ACCION, claveDocumento, puedeRevisar, agruparDocumentos,
   evaluarRevision, camposDecision, evaluarReapertura, camposReapertura, evaluarCorreccion, camposReenvio
@@ -84,7 +85,7 @@ router.get('/revision/resumen', auth, async (req, res) => {
 // ---------- Boletas por estado ----------
 router.get('/revision/documentos', auth, async (req, res) => {
   try {
-    const { estado, propios, excluirPropios, local, locales } = req.query;
+    const { estado, propios, excluirPropios, local, locales, conciliacion } = req.query;
     const filtro = {};
     const estados = String(estado || 'PENDIENTE').split(',').filter((e) => ESTADOS.includes(e));
     filtro.estado = { $in: estados.length > 0 ? estados : ['PENDIENTE'] };
@@ -97,7 +98,10 @@ router.get('/revision/documentos', auth, async (req, res) => {
     else if (excluirPropios === '1') filtro.usuario = { $ne: req.usuario._id };
 
     const gastos = await poblar(Gasto.find(filtro).sort('createdAt').limit(5000)).lean();
-    const documentos = agruparDocumentos(gastos);
+    let documentos = agruparDocumentos(gastos);
+    // ?conciliacion=DIFERENCIA,NO_ESTA  →  solo las boletas con ese resultado del cruce con el presupuesto
+    const estadosCruce = String(conciliacion || '').split(',').filter((e) => ['CALZA', 'DIFERENCIA', 'NO_ESTA', 'SIN_CRUZAR'].includes(e));
+    if (estadosCruce.length > 0) documentos = documentos.filter((d) => estadosCruce.includes(d.conciliacion.estado));
     // los más antiguos primero en la cola de pendientes; lo demás, lo más reciente primero
     if (!(estados.length === 1 && estados[0] === 'PENDIENTE')) documentos.reverse();
     res.json(documentos);
@@ -209,7 +213,7 @@ router.put('/documento/:id', auth, checkRol('MASTER', 'ADMINISTRADOR'), async (r
     const claveEdicion = String((req.body && req.body.claveEdicion) || '').trim().slice(0, 80);
     if (!claveEdicion) return res.status(400).json({ error: 'Falta la clave de la corrección' });
 
-    const permiso = evaluarCorreccion(req.usuario, lineas, claveEdicion);
+    const permiso = evaluarCorreccion(req.usuario, lineas, claveEdicion, hoyEnZona());
     if (!permiso.permitido) return res.status(403).json({ error: permiso.error });
 
     const docId = lineas[0].documentoId || String(lineas[0]._id);

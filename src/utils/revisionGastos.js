@@ -4,6 +4,7 @@
 // La revisión es por BOLETA COMPLETA: todos los productos de una misma boleta (mismo `documentoId`) se aprueban o se
 // rechazan juntos, porque comparten folio, foto, fecha y medio de pago. Un gasto antiguo sin `documentoId` es una
 // boleta de un solo producto.
+const { conciliacionDeDocumento, mesCerrado, fechaDeCierre } = require('./conciliacion');
 const { fotosDe } = require('./fotosBoleta');
 
 const ESTADOS = ['PENDIENTE', 'APROBADO', 'RECHAZADO'];
@@ -71,6 +72,7 @@ function agruparDocumentos(gastos) {
       vecesRechazado: Math.max(...lineas.map((l) => l.vecesRechazado || 0)),
       reenviadoEn: lineas.map((l) => l.reenviadoEn).filter(Boolean).sort().pop() || null,
       rechazoAnterior: (lineas.find((l) => l.rechazoAnterior && l.rechazoAnterior.motivo) || {}).rechazoAnterior || null,
+      conciliacion: conciliacionDeDocumento(lineas),
       lineas: lineas.map((l) => ({
         _id: l._id,
         productoNombre: l.productoNombre,
@@ -135,7 +137,7 @@ function camposReapertura() {
 // ---------- Corregir una boleta rechazada ----------
 // ADMINISTRADOR: solo boletas que él subió, de un local que tiene asignado y que estén RECHAZADAS. MASTER: cualquiera.
 // `claveEdicion` identifica un intento de corrección: si ya se aplicó (reintento tras perder la respuesta), no es un error.
-function evaluarCorreccion(usuario, lineas, claveEdicion) {
+function evaluarCorreccion(usuario, lineas, claveEdicion, hoyISO) {
   if (usuario.rol !== 'ADMINISTRADOR' && usuario.rol !== 'MASTER') {
     return { permitido: false, error: 'No tienes permiso para corregir boletas' };
   }
@@ -147,6 +149,10 @@ function evaluarCorreccion(usuario, lineas, claveEdicion) {
   }
   const yaAplicada = !!claveEdicion && lineas.every((l) => l.ultimaEdicion === claveEdicion);
   if (yaAplicada) return { permitido: true, yaAplicada: true };
+  // El mes se cierra el día 5 del mes siguiente (CIERRE_DIA): después, el administrador ya no corrige sus boletas. MASTER sí puede.
+  if (usuario.rol === 'ADMINISTRADOR' && hoyISO && lineas[0].mes && mesCerrado(lineas[0].mes, hoyISO)) {
+    return { permitido: false, error: `El mes ${lineas[0].mes} ya está cerrado (cerró el ${fechaDeCierre(lineas[0].mes)}): esta boleta ya no se puede corregir. Consulta con tu analista.` };
+  }
   if (usuario.rol === 'ADMINISTRADOR' && !lineas.every((l) => l.estado === 'RECHAZADO' || (claveEdicion && l.ultimaEdicion === claveEdicion))) {
     return { permitido: false, error: 'Esta boleta no está rechazada, por eso no se puede corregir' };
   }

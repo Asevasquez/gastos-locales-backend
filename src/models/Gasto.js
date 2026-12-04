@@ -72,7 +72,21 @@ const gastoSchema = new mongoose.Schema(
       en: { type: Date, default: null }
     },
     // Clave de la última corrección aplicada: permite reintentar una corrección sin duplicar nada.
-    ultimaEdicion: { type: String, default: null }
+    ultimaEdicion: { type: String, default: null },
+
+    // ----- Conciliación con el presupuesto -----
+    // La escribe el panel de presupuestos al enviar su cruce (utils/conciliacion.js → marcasPorGasto); sirve para el chip y el
+    // filtro de la pantalla de Revisión. CALZA y DIFERENCIA: el gasto está en el presupuesto (fila X); NO_ESTA: está en la
+    // web y no en el presupuesto. Si no existe, el panel aún no cruzó este gasto.
+    conciliacion: {
+      _id: false,
+      estado: { type: String, enum: ['CALZA', 'DIFERENCIA', 'NO_ESTA'], default: undefined },
+      fila: { type: Number, default: undefined },
+      montoPpto: { type: Number, default: undefined },
+      diferencia: { type: Number, default: undefined }, // monto del presupuesto − monto en la web
+      tipoCruce: { type: String, default: undefined },
+      actualizadoEn: { type: Date, default: undefined }
+    }
   },
   { timestamps: true }
 );
