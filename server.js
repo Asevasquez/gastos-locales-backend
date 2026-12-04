@@ -13,6 +13,7 @@ const revisionGastosRoutes = require('./src/routes/revisionGastos');
 const estadisticasRoutes = require('./src/routes/estadisticas');
 const dashboardRoutes = require('./src/routes/dashboard');
 const historialGastosRoutes = require('./src/routes/historialGastos');
+const conciliacionRoutes = require('./src/routes/conciliacion');
 const rellenarHistorial = require('./src/utils/rellenarHistorial');
 const { numerarGastosExistentes } = require('./src/utils/correlativo');
 const { asignarEstadoInicial } = require('./src/utils/estadoInicial');
@@ -61,6 +62,7 @@ app.use('/api/locales', localesRoutes);
 app.use('/api/catalogo', catalogoRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/historial-gastos', historialGastosRoutes);
+app.use('/api/conciliacion', conciliacionRoutes);
 app.use('/api/gastos/estadisticas', estadisticasRoutes); // antes de /api/gastos por especificidad de ruta
 app.use('/api/gastos', revisionGastosRoutes); // revisión y corrección de boletas (rutas más específicas, antes que /:id)
 app.use('/api/gastos', gastosRoutes);
