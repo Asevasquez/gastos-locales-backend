@@ -5,7 +5,7 @@
 // Columnas de la hoja GASTOS (encabezado en la fila 12): B FECHA, C ITEM, D PROVEEDOR, E MONTO TOTAL, I RATIO,
 // J CUENTA CONTABLE, L MEDIO DE PAGO, M FOLIO, N CORRELATIVO. Las filas del bloque fijo de la plantilla llevan "*" en FECHA.
 const FILA_ENCABEZADO = 12;
-const COL = { fecha: 1, item: 2, proveedor: 3, monto: 4, ratio: 8, cuenta: 9, medio: 11, folio: 12, correlativo: 13 };
+const COL = { fecha: 1, item: 2, proveedor: 3, monto: 4, estatus: 5, esteMes: 6, ratio: 8, cuenta: 9, mes: 10, medio: 11, folio: 12, correlativo: 13 };
 
 const t = (v) => (v == null ? '' : String(v).trim());
 const dosDigitos = (n) => String(n).padStart(2, '0');
@@ -32,8 +32,8 @@ function leerGastos(filasCelda) {
     const monto = numero(r[COL.monto]);
     if (fecha !== '*' && !monto) return; // filas vacías o de plantilla sin monto
     salida.push({
-      fila, fecha, item: t(r[COL.item]), proveedor: t(r[COL.proveedor]), monto, ratio: t(r[COL.ratio]), cuenta: t(r[COL.cuenta]),
-      medio: t(r[COL.medio]), folio: t(r[COL.folio]), correlativo: t(r[COL.correlativo])
+      fila, fecha, item: t(r[COL.item]), proveedor: t(r[COL.proveedor]), monto, estatus: t(r[COL.estatus]), esteMes: t(r[COL.esteMes]), ratio: t(r[COL.ratio]), cuenta: t(r[COL.cuenta]),
+      mes: t(r[COL.mes]), medio: t(r[COL.medio]), folio: t(r[COL.folio]), correlativo: t(r[COL.correlativo])
     });
   });
   return salida;

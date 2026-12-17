@@ -244,8 +244,8 @@ function validarPresupuesto(body) {
     const monto = num(f.monto);
     if (monto < 0) return { error: `fila ${f.fila}: el monto no es válido` };
     filas.push({
-      fila: f.fila, fecha: texto(f.fecha, 40).slice(0, 10), item: texto(f.item), proveedor: texto(f.proveedor), monto, ratio: texto(f.ratio, 80),
-      cuenta: texto(f.cuenta, 80), medio: texto(f.medio, 40), folio: texto(f.folio, 40), correlativo: texto(f.correlativo, 80)
+      fila: f.fila, fecha: texto(f.fecha, 40).slice(0, 10), item: texto(f.item), proveedor: texto(f.proveedor), monto, estatus: texto(f.estatus, 40), esteMes: texto(f.esteMes, 40), ratio: texto(f.ratio, 80),
+      cuenta: texto(f.cuenta, 80), mes: texto(f.mes, 40), medio: texto(f.medio, 40), folio: texto(f.folio, 40), correlativo: texto(f.correlativo, 80)
     });
   }
   // Si el archivo trae fechas pero ninguna es del mes elegido, casi seguro se eligió el mes equivocado: no se cruza nada en silencio.

@@ -415,6 +415,8 @@ router.get('/local/:id', auth, checkRol('ANALISTA', 'MASTER'), async (req, res) 
         repetidosWeb: (doc.repetidos || []).filter((x) => x.tipo === 'web').map((x) => x.ids.map((id) => porId.get(String(id))).filter(Boolean).map(lineaWeb)).filter((l) => l.length > 1),
         repetidosPpto: (doc.repetidos || []).filter((x) => x.tipo === 'ppto').map((x) => x.filas.map((n) => evaluadas.find((e) => e.fila === n)).filter(Boolean).map((e) => ({ fila: e.fila, fecha: e.fecha, detalle: e.detalle, cuenta: e.cuenta, monto: e.monto })))
       },
+      // Con ?planilla=1: todas las filas del presupuesto cargado (con monto), tal como vienen del Excel, para la planilla de resultado.
+      ...(req.query.planilla === '1' && Array.isArray(doc.presupuesto) ? { planilla: doc.presupuesto.filter((p) => p.monto > 0).sort((a, b) => a.fila - b.fila) } : {}),
       separados: (doc.separados || []).map((x) => ({ ...x, web: (x.gastoIds || []).map((id) => porId.get(String(id))).filter(Boolean).map(lineaWeb) })),
       actualizadoEn: doc.actualizadoEn, vencido: estaVencido(doc.actualizadoEn), resumen: resumirLocal(evaluadas, soloWebLineas),
       sinWeb: evaluadas.filter((e) => e.estado === 'SIN_BOLETA').sort(orden).map((e) => ({

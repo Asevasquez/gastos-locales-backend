@@ -378,7 +378,9 @@ router.get('/', async (req, res) => {
     .populate('revisadoPor', 'nombre')
     .sort('-fecha');
 
-  res.json(gastos);
+  // El cruce con el presupuesto es solo para el analista y el MASTER.
+  if (['ANALISTA', 'MASTER'].includes(req.usuario.rol)) return res.json(gastos);
+  res.json(gastos.map((g) => { const o = g.toObject(); delete o.conciliacion; return o; }));
 });
 
 router.get('/:id', async (req, res) => {
