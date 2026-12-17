@@ -400,8 +400,10 @@ router.get('/local/:id', auth, checkRol('ANALISTA', 'MASTER'), async (req, res) 
     const filasDoc = doc.filas.map(normalizarFila);
     const evaluadas = evaluarFilas(filasDoc, porId).map((e, i) => ({ ...e, sugerencias: filasDoc[i].sugerencias }));
     const soloWebLineas = (doc.webSinPresupuesto || []).map((id) => porId.get(String(id))).filter(Boolean);
+    // El RATIO sale de las filas del presupuesto guardadas (así también aparece en cruces cargados antes).
+    const ratioDeFila = new Map((Array.isArray(doc.presupuesto) ? doc.presupuesto : []).map((p) => [p.fila, String(p.ratio || '')]));
     const aFila = (e) => ({
-      fila: e.fila, fecha: e.fecha, detalle: e.detalle, cuenta: e.cuenta, monto: e.monto, tipoCruce: e.tipoCruce, estado: e.estado, estadoWeb: e.estadoWeb, grupo: e.grupo || null,
+      fila: e.fila, fecha: e.fecha, detalle: e.detalle, cuenta: e.cuenta, ratio: ratioDeFila.get(e.fila) || '', monto: e.monto, tipoCruce: e.tipoCruce, estado: e.estado, estadoWeb: e.estadoWeb, grupo: e.grupo || null,
       motivoRechazo: e.motivoRechazo, montoWeb: e.montoWeb, diferencia: e.diferencia, lineas: e.lineas.map(lineaWeb)
     });
     const orden = (a, b) => String(a.fecha).localeCompare(String(b.fecha)) || a.fila - b.fila;
@@ -420,7 +422,7 @@ router.get('/local/:id', auth, checkRol('ANALISTA', 'MASTER'), async (req, res) 
       })),
       soloWeb: soloWebLineas.map(lineaWeb).sort(orden),
       relacionados: evaluadas.filter((e) => e.estado === 'CALZA' || e.estado === 'DIFERENCIA').sort(orden).map(aFila),
-      noAplica: evaluadas.filter((e) => e.estado === 'NO_APLICA').sort(orden).map((e) => ({ fila: e.fila, fecha: e.fecha, detalle: e.detalle, cuenta: e.cuenta, monto: e.monto, por: e.noAplica }))
+      noAplica: evaluadas.filter((e) => e.estado === 'NO_APLICA').sort(orden).map((e) => ({ fila: e.fila, fecha: e.fecha, detalle: e.detalle, cuenta: e.cuenta, ratio: ratioDeFila.get(e.fila) || '', monto: e.monto, por: e.noAplica }))
     });
   } catch (err) {
     console.error('Error en el detalle de conciliación:', err);
