@@ -14,6 +14,8 @@ const estadisticasRoutes = require('./src/routes/estadisticas');
 const dashboardRoutes = require('./src/routes/dashboard');
 const historialGastosRoutes = require('./src/routes/historialGastos');
 const conciliacionRoutes = require('./src/routes/conciliacion');
+const revisionFotosRoutes = require('./src/routes/revisionFotos');
+const { iniciarLecturaFotos } = require('./src/jobs/lecturaFotos');
 const rellenarHistorial = require('./src/utils/rellenarHistorial');
 const { numerarGastosExistentes } = require('./src/utils/correlativo');
 const { asignarEstadoInicial } = require('./src/utils/estadoInicial');
@@ -64,6 +66,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/historial-gastos', historialGastosRoutes);
 app.use('/api/conciliacion', conciliacionRoutes);
 app.use('/api/gastos/estadisticas', estadisticasRoutes); // antes de /api/gastos por especificidad de ruta
+app.use('/api/gastos', revisionFotosRoutes); // «Revisar fotos»: va antes que revisionGastos y gastos por especificidad de ruta
 app.use('/api/gastos', revisionGastosRoutes); // revisión y corrección de boletas (rutas más específicas, antes que /:id)
 app.use('/api/gastos', gastosRoutes);
 
@@ -83,6 +86,9 @@ app.use((err, req, res, next) => {
 process.on('unhandledRejection', (reason) => {
   console.error('Promesa rechazada sin capturar:', reason);
 });
+
+// Lectura de las fotos de las boletas pendientes (solo si está PUBLIC_URL o FOTOS_HOSTS)
+iniciarLecturaFotos();
 
 const PORT = process.env.PORT || 5001;
 app.listen(PORT, () => console.log(`Servidor corriendo en puerto ${PORT}`));

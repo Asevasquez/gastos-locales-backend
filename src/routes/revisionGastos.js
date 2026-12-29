@@ -28,31 +28,7 @@ const {
 } = require('../utils/revisionGastos');
 
 const idDe = (v) => (v == null ? null : v._id !== undefined ? v._id : v);
-const POBLAR = [['local', 'nombre marca'], ['usuario', 'nombre rol'], ['revisadoPor', 'nombre']];
-const poblar = (consulta) => POBLAR.reduce((q, [campo, campos]) => q.populate(campo, campos), consulta);
-
-// Productos (gastos) de una boleta. Un gasto antiguo sin documentoId es una boleta de un solo producto.
-async function cargarLineas(id) {
-  const clave = String(id);
-  let lineas = await poblar(Gasto.find({ documentoId: clave })).lean();
-  if (lineas.length === 0 && mongoose.isValidObjectId(clave)) {
-    const g = await poblar(Gasto.findById(clave)).lean();
-    if (g && !g.documentoId) lineas = [g];
-  }
-  return lineas;
-}
-
-// Deja constancia en el historial. Si falla, la acción ya está hecha: se avisa en el registro del servidor.
-async function registrar(eventos) {
-  try {
-    for (const evento of eventos) await HistorialGasto.create(evento);
-  } catch (err) {
-    console.error('No se pudo registrar en el historial:', err.message);
-  }
-}
-
-const evento = (accion, linea, usuario, extra = {}) =>
-  construirEvento({ accion, gasto: linea, subidoPor: linea.usuario, realizadoPor: usuario, localNombre: linea.local && linea.local.nombre, ...extra });
+const { poblar, cargarLineas, registrar, evento, decidirDocumentos } = require('../services/decisionGastos');
 
 function idsDeBody(body) {
   const lista = body && Array.isArray(body.documentos) ? body.documentos : null;
@@ -128,32 +104,7 @@ router.post('/revision', auth, async (req, res) => {
     const { ids, error } = idsDeBody(req.body);
     if (error) return res.status(400).json({ error });
 
-    const ahora = new Date();
-    const omitidos = [];
-    let documentos = 0;
-    let gastos = 0;
-    for (const id of ids) {
-      const lineas = await cargarLineas(id);
-      if (lineas.length === 0) { omitidos.push({ id, error: 'La boleta no existe' }); continue; }
-      const eval1 = evaluarRevision(req.usuario, lineas);
-      if (!eval1.permitido) { omitidos.push({ id, error: eval1.error }); continue; }
-
-      // La condición `estado: PENDIENTE` evita que dos personas decidan la misma boleta a la vez: gana la primera.
-      const idsGastos = eval1.pendientes.map((l) => l._id);
-      await Gasto.updateMany({ _id: { $in: idsGastos }, estado: 'PENDIENTE' }, camposDecision(decision, req.usuario, motivoLimpio, ahora));
-      const aplicadas = await Gasto.find({ _id: { $in: idsGastos }, revisadoPor: req.usuario._id, revisadoEn: ahora }).select('_id').lean();
-      if (aplicadas.length === 0) { omitidos.push({ id, error: 'Otra persona revisó esta boleta antes que tú' }); continue; }
-
-      documentos += 1;
-      gastos += aplicadas.length;
-      const aplicadasIds = new Set(aplicadas.map((g) => String(g._id)));
-      const accion = decision === 'APROBAR' ? 'APROBADO' : 'RECHAZADO';
-      await registrar(
-        eval1.pendientes.filter((l) => aplicadasIds.has(String(l._id))).map((l) =>
-          evento(accion, { ...l, estado: accion }, req.usuario, { motivoRevision: decision === 'RECHAZAR' ? motivoLimpio : null })
-        )
-      );
-    }
+    const { documentos, gastos, omitidos } = await decidirDocumentos({ usuario: req.usuario, ids, decision, motivo: motivoLimpio });
     res.json({ decision, documentos, gastos, omitidos });
   } catch (err) {
     console.error('Error al revisar los gastos:', err);

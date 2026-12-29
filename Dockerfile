@@ -1,4 +1,5 @@
-FROM node:20-alpine
+# Debian (glibc) y no Alpine: el OCR de «Revisar fotos» usa onnxruntime-node, que no corre en musl
+FROM node:20-slim
 WORKDIR /app
 
 COPY package.json package-lock.json ./

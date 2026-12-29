@@ -5,9 +5,14 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "crear:master": "node src/scripts/crear-usuario-master.js"
+    "crear:master": "node src/scripts/crear-usuario-master.js",
+    "test": "node tests/calculos.test.js && node tests/rutas.test.js && node tests/historial.test.js && node tests/eliminar.test.js && node tests/duplicados.test.js && node tests/documento.test.js && node tests/sesion.test.js && node tests/correlativo.test.js && node tests/foto.test.js && node tests/fotos_boleta.test.js && node tests/fotos_modelo.test.js && node tests/revision_reglas.test.js && node tests/revision_rutas.test.js && node tests/correccion.test.js && node tests/revision_otros.test.js && node tests/estado_inicial.test.js && node tests/revision_modelo.test.js && node tests/plan_contable.test.js && node tests/conciliacion_reglas.test.js && node tests/conciliacion_rutas.test.js && node tests/cruce.test.js && node tests/conciliacion_web.test.js && node tests/revision_fotos.test.js && node tests/lector_fotos.test.js",
+    "historial:rellenar": "node src/scripts/rellenar-historial.js",
+    "documentos:numerar": "node src/scripts/numerar-documentos.js",
+    "gastos:estado-inicial": "node src/scripts/asignar-estado-inicial.js"
   },
   "dependencies": {
+    "@gutenye/ocr-node": "^1.4.9",
     "axios": "^1.7.2",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
@@ -16,6 +21,7 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.4.0",
     "multer": "^1.4.5-lts.1",
+    "sharp": "^0.35.6",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
