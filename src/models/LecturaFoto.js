@@ -8,6 +8,7 @@ const lecturaFotoSchema = new mongoose.Schema({
   version: { type: String, default: null }, // huella de folio, total, fecha y fotos con que se leyó; null = la lectura falló
   datos: { type: mongoose.Schema.Types.Mixed, default: null }, // { folio, total, fecha, fotos }
   resultado: { type: mongoose.Schema.Types.Mixed, default: null }, // lo que devuelve el lector, sin el texto
+  reglasV: { type: Number, default: 1 }, // versión de las reglas con que se calculó `resultado` (utils/reglasBoletas.VERSION_REGLAS)
   texto: { type: String, default: '' }, // todo lo leído: sirve para repetir las reglas sin volver a leer la foto
   huellaTexto: { type: String, default: null }, // huella del texto leído (para detectar la misma foto subida dos veces)
   leidoEn: { type: Date, default: null },

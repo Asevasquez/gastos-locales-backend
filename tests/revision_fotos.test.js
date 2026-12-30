@@ -65,6 +65,24 @@ const lectura = (extra = {}) => ({ tipo: 'boleta', monto_ok: true, folio_ok: tru
     const rs = (await resumen('carla')).cuerpo; assert.deepEqual([rs.total.porGrupo.problema, rs.total.porGrupo.sin_leer], [1, 0]); assert.ok(rs.ultimaLectura);
     assert.equal((await ver('carla', '?grupo=lista')).cuerpo.total, 0);
   });
+  await t('una lectura «lista» que trae un aviso rojo se muestra como «con problema»', async () => {
+    const b = await boleta({ usuario: 'ana', productos: [['arroz', 3500]] });
+    await leer(cliente({ eval: () => lectura({ grupo: 'lista', problemas: ['Ingresaron $6: parece escrito en miles'], motivo: 'Monto no cuadra con el documento' }) }));
+    assert.equal((await ver('carla', '?grupo=lista')).cuerpo.total, 0);
+    const d = (await ver('carla', '?grupo=problema')).cuerpo.documentos[0]; assert.equal(d.id, b.id);
+  });
+  await t('si cambian las reglas, las lecturas guardadas se recalculan con su texto (sin leer las fotos otra vez)', async () => {
+    const { recalcularReglas } = require(path.join(__dirname, '../src/jobs/lecturaFotos.js'));
+    const b = await boleta({ usuario: 'ana', productos: [['arroz', 6]], folio: '117197' });
+    const texto = 'R.U.T.: 14545208-2 | BOLETA ELECTRONICA | N° 117197 | DAVID ALEXIS VIGUERA | Compra | $ 5.630 | IVA 19% | $ 1.070 | Total | $ 6.700 | Forma de pago | Efectivo | Fecha de emision 20/11/26 13:49:11 | Verifique documento en www.sii.cl | Res. 80 del 2014';
+    await leer(cliente({ eval: () => ({ ...lectura({ grupo: 'lista' }), texto }) }));
+    const l = T.lecturas.docs[0]; assert.equal(l.documentoId, b.id);
+    l.reglasV = 1; // como quedó guardada con las reglas antiguas
+    assert.equal(await recalcularReglas(), 1);
+    const d = (await ver('carla', '?grupo=problema')).cuerpo.documentos[0]; assert.equal(d.id, b.id);
+    assert.deepEqual([d.monto_ok, d.folio_ok], [false, true]); assert.match(d.problemas[0], /escrito en miles/);
+    assert.equal(l.reglasV, 2); assert.equal(await recalcularReglas(), 0, 'ya está al día: no repite');
+  });
   await t('una boleta ya leída no se vuelve a leer; si cambia solo el folio, el total o la fecha se repiten las reglas con el texto guardado, sin leer la foto de nuevo', async () => {
     const b = await boleta({ usuario: 'ana' }); const c = cliente(); await leer(c); assert.equal(c.llamadas.evaluar.length, 1);
     await leer(c); assert.equal(c.llamadas.evaluar.length + c.llamadas.reglas.length, 1, 'sin cambios no hay llamadas');

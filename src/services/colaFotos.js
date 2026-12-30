@@ -47,7 +47,7 @@ async function cargarCola({ usuario, filtroLocal, conTexto = false }) {
       rechazo_anterior: (b.rechazoAnterior && b.rechazoAnterior.motivo) || '',
       lineas: b.lineas.map((x) => ({ producto: x.productoNombre, motivo: x.motivo || '', cuenta: x.cuentaContable, cantidad: x.cantidad, monto: x.monto })),
       leidoEn: vigente ? l.leidoEn : null,
-      grupo: r ? r.grupo : 'sin_leer',
+      grupo: r ? (r.grupo === 'lista' && (r.problemas || []).length ? 'problema' : r.grupo) : 'sin_leer', // «lista» con un aviso rojo nunca se muestra como lista
       problemas: r ? [...(r.problemas || [])] : [],
       motivo: r ? r.motivo || '' : '',
       ...(r ? Object.fromEntries(CAMPOS_LECTURA.map((c) => [c, r[c]])) : {}),

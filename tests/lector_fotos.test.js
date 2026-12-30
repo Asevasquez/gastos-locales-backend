@@ -44,10 +44,30 @@ const respuesta = (cuerpo, status = 200) => new Response(cuerpo, { status });
       for (const [k, v] of Object.entries(espera)) assert.deepEqual(r[k], v, `${nombre}: ${k}`);
     });
   }
-  await t('600 casos calculados con el código Python original dan exactamente lo mismo', () => {
+  // Las reglas se corrigieron en dos cosas respecto del Python original (ver «Cambios a propósito»); en lo demás son idénticas.
+  await t('casos calculados con el código Python original dan exactamente lo mismo, salvo los dos cambios a propósito', () => {
     const casos = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'reglas_python.json'), 'utf8'));
     assert.ok(casos.length >= 600);
-    for (const c of casos) assert.deepEqual(evaluar(c.doc, c.texto), c.r, `${JSON.stringify(c.doc)} ${c.texto.slice(0, 120)}`);
+    let cambiados = 0;
+    for (const c of casos) {
+      const r = evaluar(c.doc, c.texto);
+      const totalChico = Math.round(Number(c.doc.total) || 0) < 100;
+      const listaConAviso = c.r.grupo === 'lista' && c.r.problemas.length > 0;
+      if (totalChico || listaConAviso) { cambiados += 1; assert.notEqual(r.grupo, 'lista', 'ya no queda «lista»'); continue; }
+      assert.deepEqual(r, c.r, `${JSON.stringify(c.doc)} ${c.texto.slice(0, 120)}`);
+    }
+    assert.ok(cambiados > 0 && cambiados < casos.length / 2);
+  });
+  console.log('Cambios a propósito');
+  const BOLETA_6700 = 'R.U.T.: 14545208-2 | BOLETA ELECTRONICA | N° 117197 | DAVID ALEXIS VIGUERA | Compra | $ 5.630 | IVA 19% | $ 1.070 | Total | $ 6.700 | Forma de pago | Efectivo | Fecha de emision 06/11/26 13:49:11 | Verifique documento en www.sii.cl | Res. 80 del 2014';
+  await t('boleta de $6.700 ingresada como $6: el «06» de la fecha no cuenta como monto, y no queda en «lista»', () => {
+    const r = evaluar({ folio: '117197', fecha: '2026-11-06', total: 6 }, BOLETA_6700);
+    assert.deepEqual([r.tipo, r.monto_ok, r.folio_ok, r.fecha_ok, r.grupo], ['boleta', false, true, true, 'problema']);
+    assert.match(r.problemas[0], /escrito en miles/); assert.equal(r.motivo, 'Monto no cuadra con el documento');
+  });
+  await t('la misma boleta con el monto correcto sí queda en «lista»', () => assert.equal(evaluar({ folio: '117197', fecha: '2026-11-06', total: 6700 }, BOLETA_6700).grupo, 'lista'));
+  await t('un total menor a $100 nunca coincide, ni por el redondeo del efectivo', () => {
+    assert.equal(evaluar({ folio: '117197', fecha: '2026-11-06', total: 95 }, 'BOLETA ELECTRONICA | N° 117197 | TOTAL $100 | 06/11/2026 | www.sii.cl').monto_ok, false);
   });
 
   console.log('Lector de fotos');

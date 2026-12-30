@@ -10,6 +10,10 @@
 //   ver        no se pudo confirmar todo: hay que mirar la foto
 // El grupo y el motivo son una sugerencia: aquí nunca se aprueba ni se rechaza.
 
+// Sube cuando cambia una regla: el proceso de lectura recalcula (sin volver a leer las fotos) las lecturas guardadas con una versión anterior.
+// v2: «lista» exige que no haya problemas, y un total menor a $100 nunca «coincide» con un número suelto de la boleta.
+const VERSION_REGLAS = 2;
+const TOTAL_MINIMO = 100; // un gasto menor a esto es casi seguro un error de digitación (escrito en miles): no se busca en el texto
 const MIN_FOLIO = 3; // dígitos mínimos del folio (sin ceros a la izquierda)
 const TIPO = {
   boleta: 'Boleta', varios: 'Varios documentos', mano: 'Vale o formulario a mano', app: 'Viaje de app',
@@ -164,7 +168,8 @@ function evaluar(doc, texto) {
   const dia = String(doc.fecha || '1900-01-01').slice(0, 10);
   const nDia = dias(dia);
   const leidas = fechas(sinMarcaDeAgua(t)).filter((f) => Math.abs(dias(f) - nDia) <= 75); // más lejos suele ser mala lectura
-  let montoOk = nums.has(String(total));
+  // un total chico («6») calzaría con cualquier número suelto de la boleta (el «06» de la fecha): solo se busca desde $100
+  let montoOk = total >= TOTAL_MINIMO && nums.has(String(total));
   const candidatosFolio = [...nums, ...largos];
   const folioOk = folio.length >= MIN_FOLIO && candidatosFolio.some(
     (x) => x === folio || (folio.length >= 4 && x.length > folio.length && x.endsWith(folio)));
@@ -178,7 +183,7 @@ function evaluar(doc, texto) {
   const madrugada = Boolean(k === 'app' && otra && dias(otra) - nDia === 1 && deMadrugada(t));
   fechaOk = fechaOk || madrugada;
   const vistos = totales(t);
-  montoOk = montoOk || vistos.some((v) => Math.abs(v - total) < 10); // redondeo del efectivo: $7.798 se paga $7.800
+  montoOk = montoOk || (total >= TOTAL_MINIMO && vistos.some((v) => Math.abs(v - total) < 10)); // redondeo del efectivo: $7.798 se paga $7.800
   // dos o tres boletas en el mismo gasto: el monto ingresado es la suma de sus totales
   const sumaOk = !montoOk && ['varios', 'boleta', 'ticket', 'app'].includes(k)
     && [2, 3].some((n) => combinaciones(vistos.slice(0, 8), n).some((c) => c.reduce((a, b) => a + b, 0) === total));
@@ -206,7 +211,7 @@ function evaluar(doc, texto) {
     if (otra) falla('fecha', `El documento es del ${dma(otra)}`);
   }
   let grupo;
-  if (k === 'boleta' && montoOk && folioOk && fechaOk) grupo = 'lista';
+  if (k === 'boleta' && montoOk && folioOk && fechaOk && !problemas.length) grupo = 'lista'; // con un aviso rojo no puede quedar «lista»
   else if (k === 'mano') grupo = 'mano';
   else if (problemas.length) grupo = 'problema';
   else grupo = 'ver';
@@ -219,4 +224,4 @@ function evaluar(doc, texto) {
   };
 }
 
-module.exports = { evaluar, MOTIVO, TIPO, MIN_FOLIO, plano, digitos, numeros, fechas, tipo, totales, sinMarcaDeAgua, deMadrugada };
+module.exports = { evaluar, VERSION_REGLAS, MOTIVO, TIPO, MIN_FOLIO, plano, digitos, numeros, fechas, tipo, totales, sinMarcaDeAgua, deMadrugada };

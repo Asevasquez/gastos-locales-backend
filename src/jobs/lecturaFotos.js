@@ -9,6 +9,7 @@ const LecturaFoto = require('../models/LecturaFoto');
 const { agruparDocumentos } = require('../utils/revisionGastos');
 const { datosDe, versionDe, huellaTexto } = require('../utils/revisionFotos');
 const { crearLector } = require('../services/lectorFotos');
+const { evaluar: aplicarReglas, VERSION_REGLAS } = require('../utils/reglasBoletas');
 
 const ESPERA_TRAS_ERROR_MS = 30 * 60 * 1000; // una boleta que falló se reintenta pasados 30 minutos, para no trabar al resto
 
@@ -31,13 +32,28 @@ async function leerUna({ lector, doc, lectura, ahora }) {
   const { texto: _texto, ...resultado } = respuesta;
   await LecturaFoto.findOneAndUpdate(
     { documentoId: String(doc.id) },
-    { $set: { local: doc.local && doc.local._id ? doc.local._id : doc.local, version, datos, resultado, texto, huellaTexto: huellaTexto(texto), leidoEn: ahora, intentos: 0, ultimoError: null, ultimoIntento: ahora, actualizadoEn: ahora } },
+    { $set: { local: doc.local && doc.local._id ? doc.local._id : doc.local, version, datos, resultado, reglasV: VERSION_REGLAS, texto, huellaTexto: huellaTexto(texto), leidoEn: ahora, intentos: 0, ultimoError: null, ultimoIntento: ahora, actualizadoEn: ahora } },
     { upsert: true }
   );
 }
 
+// Si las reglas cambiaron desde que se guardó una lectura, se repiten con el texto guardado (solo cuentas: no se vuelve a leer ninguna foto).
+async function recalcularReglas({ lote = 300 } = {}) {
+  let total = 0;
+  for (;;) {
+    const viejas = await LecturaFoto.find({ version: { $ne: null }, reglasV: { $not: { $gte: VERSION_REGLAS } } }).limit(lote).lean();
+    if (!viejas.length) return total;
+    for (const l of viejas) {
+      const { texto: _t, ...resultado } = aplicarReglas(documentoParaLector(l.datos || {}), l.texto || '');
+      await LecturaFoto.updateOne({ _id: l._id }, { $set: { resultado, reglasV: VERSION_REGLAS } });
+    }
+    total += viejas.length;
+  }
+}
+
 // Una vuelta. Devuelve { leidas, fallidas, pendientes } (pendientes = las que aún faltan después de esta vuelta).
 async function procesarRonda({ lector, porRonda = 60, paralelo = 3, ahora = new Date() }) {
+  await recalcularReglas();
   const lineas = await Gasto.find({ estado: 'PENDIENTE' }).select('documentoId local folio fecha monto fotosBoletaUrls fotoBoletaUrl createdAt').sort('createdAt').lean();
   const docs = agruparDocumentos(lineas);
   const lecturas = new Map();
@@ -109,4 +125,4 @@ function iniciarLecturaFotos(env = process.env, { lector } = {}) {
   return setInterval(vuelta, minutos * 60 * 1000).unref();
 }
 
-module.exports = { procesarRonda, iniciarLecturaFotos, lecturaConfigurada };
+module.exports = { recalcularReglas, procesarRonda, iniciarLecturaFotos, lecturaConfigurada };
