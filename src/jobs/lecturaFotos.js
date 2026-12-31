@@ -11,6 +11,7 @@ const { datosDe, versionDe, huellaTexto } = require('../utils/revisionFotos');
 const { crearLector } = require('../services/lectorFotos');
 const { evaluar: aplicarReglas, VERSION_REGLAS } = require('../utils/reglasBoletas');
 
+const MAX_ERRORES_SEGUIDOS = 5; // si fallan tantas seguidas algo anda mal en general (no en una boleta): se corta la vuelta para no marcar cientos con error
 const ESPERA_TRAS_ERROR_MS = 30 * 60 * 1000; // una boleta que falló se reintenta pasados 30 minutos, para no trabar al resto
 
 const documentoParaLector = (d) => ({ folio: d.folio, fecha: d.fecha, total: d.total });
@@ -73,14 +74,22 @@ async function procesarRonda({ lector, porRonda = 60, paralelo = 3, ahora = new 
   let leidas = 0;
   let fallidas = 0;
   let siguiente = 0;
+  let seguidas = 0;
+  let cortada = false;
   const trabajador = async () => {
-    while (siguiente < hoy.length) {
+    while (siguiente < hoy.length && !cortada) {
       const { doc, lectura } = hoy[siguiente++];
       try {
         await leerUna({ lector, doc, lectura, ahora });
         leidas += 1;
+        seguidas = 0;
       } catch (err) {
         fallidas += 1;
+        seguidas += 1;
+        if (seguidas >= MAX_ERRORES_SEGUIDOS && !cortada) {
+          cortada = true;
+          console.error(`Lectura de fotos: ${seguidas} errores seguidos, se corta la vuelta (se reintenta en la próxima). Último: ${err.message}`);
+        }
         console.error(`Lectura de fotos: la boleta ${doc.id} no se pudo leer (${err.message})`);
         try {
           await LecturaFoto.findOneAndUpdate(

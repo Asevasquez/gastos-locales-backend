@@ -67,14 +67,17 @@ async function bajar(url, { hosts, fetchFn = fetch, carpeta = CARPETA_FOTOS, hos
 }
 
 // Motor de OCR en un hilo aparte (se levanta al leer la primera foto y se reinicia solo si se cae).
-function crearMotorOcr({ hilos = 3 } = {}) {
+// Se reinicia solo: cada `reciclarCada` fotos (para que la memoria no crezca) y tras `maxSeguidos` fallos seguidos (motor trabado).
+function crearMotorOcr({ hilos = 3, archivo = path.join(__dirname, 'ocrWorker.js'), reciclarCada = 250, maxSeguidos = 3 } = {}) {
   let worker = null;
+  let leidas = 0;
+  let seguidos = 0;
   let siguiente = 1;
   const esperando = new Map();
   let cola = Promise.resolve(); // una foto a la vez
 
   function levantar() {
-    const w = new Worker(path.join(__dirname, 'ocrWorker.js'), { workerData: { hilos } });
+    const w = new Worker(archivo, { workerData: { hilos } });
     w.on('message', ({ id, texto, error }) => {
       const p = esperando.get(id);
       if (!p) return;
@@ -93,18 +96,36 @@ function crearMotorOcr({ hilos = 3 } = {}) {
     return w;
   }
 
+  const reiniciar = async () => {
+    if (!worker) return;
+    const w = worker;
+    worker = null;
+    await w.terminate();
+  };
+
   const leer = (foto) => {
-    const tarea = cola.then(() => new Promise((resolve, reject) => {
+    const tarea = cola.then(async () => {
+      if (worker && leidas >= reciclarCada) { await reiniciar(); leidas = 0; }
+      const texto = await new Promise((resolve, reject) => {
       if (!worker) worker = levantar();
       const id = siguiente++;
       esperando.set(id, { resolve, reject });
       worker.ref(); // mientras haya una foto en curso, el proceso espera su resultado
       worker.postMessage({ id, foto });
-    }));
+      });
+      return texto;
+    }).then(
+      (texto) => { leidas += 1; seguidos = 0; return texto; },
+      async (err) => {
+        seguidos += 1;
+        if (seguidos >= maxSeguidos) { seguidos = 0; leidas = 0; await reiniciar(); } // varios fallos seguidos: el motor está trabado, se parte de cero
+        throw err;
+      }
+    );
     cola = tarea.catch(() => {});
     return tarea;
   };
-  return { leer, cerrar: async () => { if (worker) { const w = worker; worker = null; await w.terminate(); } } };
+  return { leer, cerrar: reiniciar };
 }
 
 // publicUrl: PUBLIC_URL del backend (las fotos subidas aquí tienen esa dirección). carpeta: dónde están en el disco.
